@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>SERPENT &#x2014; Snake Game</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="snake-game.css">
+</head>
+<body>
+
+<div id="game-wrapper">
+  <!-- Header -->
+  <div id="header">
+    <div id="game-title">SERPENT</div>
+    <button id="mute-btn" onclick="toggleMute()" title="Toggle sound">&#x1F50A;</button>
+    <div id="score-display">
+      <div id="score-label">Score</div>
+      <div id="score">000</div>
+    </div>
+  </div>
+
+  <!-- Stats -->
+  <div id="stats-bar">
+    <div class="stat-pill">
+      <span class="stat-label">Level</span>
+      <span class="stat-value" id="level-val">01</span>
+    </div>
+    <div class="stat-pill">
+      <span class="stat-label">Best</span>
+      <span class="stat-value" id="high-val">000</span>
+    </div>
+    <div class="stat-pill">
+      <span class="stat-label">Length</span>
+      <span class="stat-value" id="length-val">01</span>
+    </div>
+  </div>
+
+  <!-- XP bar -->
+  <div id="xp-bar-container">
+    <div id="xp-bar" style="width: 0%"></div>
+  </div>
+
+  <!-- Canvas -->
+  <div id="canvas-container">
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Start screen -->
+    <div class="screen" id="start-screen">
+      <div class="screen-icon">&#x1F40D;</div>
+      <div class="screen-title">SERPENT</div>
+      <div class="screen-subtitle">Navigate &#x2022; Eat &#x2022; Survive</div>
+      <div class="instructions">
+        <div class="instr-row">
+          <span class="key-badge">&#x2191;&#x2193;&#x2190;&#x2192;</span>
+          <span>Arrow keys to move</span>
+        </div>
+        <div class="instr-row">
+          <span class="key-badge">WASD</span>
+          <span>Alternative controls</span>
+        </div>
+        <div class="instr-row">
+          <span class="key-badge">&#x2B50;</span>
+          <span>Golden food = bonus points</span>
+        </div>
+        <div class="instr-row">
+          <span class="key-badge">P</span>
+          <span>Pause game</span>
+        </div>
+      </div>
+      <button class="btn btn-primary" onclick="startGame()">START GAME</button>
+    </div>
+
+    <!-- Game over screen -->
+    <div class="screen hidden" id="gameover-screen">
+      <div class="screen-icon">&#x1F480;</div>
+      <div class="screen-title">GAME OVER</div>
+      <div class="screen-subtitle">You crashed into something</div>
+      <div class="new-best" id="new-best-badge">&#x2726; NEW BEST &#x2726;</div>
+      <div class="screen-stats">
+        <div class="screen-stat">
+          <span class="screen-stat-label">Score</span>
+          <span class="screen-stat-value" id="final-score" style="color:var(--neon-cyan);text-shadow:0 0 12px rgba(0,245,255,0.8)">0</span>
+        </div>
+        <div class="screen-stat">
+          <span class="screen-stat-label">Level</span>
+          <span class="screen-stat-value" id="final-level" style="color:var(--neon-purple);text-shadow:0 0 12px rgba(191,90,242,0.8)">1</span>
+        </div>
+        <div class="screen-stat">
+          <span class="screen-stat-label">Length</span>
+          <span class="screen-stat-value" id="final-length" style="color:var(--neon-green);text-shadow:0 0 12px rgba(57,255,20,0.8)">1</span>
+        </div>
+      </div>
+      <button class="btn btn-primary" onclick="startGame()">PLAY AGAIN</button>
+      <button class="btn btn-secondary" onclick="showStart()">MAIN MENU</button>
+    </div>
+
+    <!-- Pause screen -->
+    <div class="screen hidden" id="pause-screen">
+      <div class="screen-icon">&#x23F8;&#xFE0F;</div>
+      <div class="screen-title" style="color:var(--neon-cyan);text-shadow:0 0 20px rgba(0,245,255,0.7)">PAUSED</div>
+      <div class="screen-subtitle">Press P to resume</div>
+      <button class="btn btn-primary" onclick="togglePause()">RESUME</button>
+    </div>
+  </div>
+
+  <!-- Touch controls -->
+  <div id="touch-controls">
+    <div class="d-row">
+      <div class="d-btn" ontouchstart="setDir(0,-1)">&#x25B2;</div>
+    </div>
+    <div class="d-row">
+      <div class="d-btn" ontouchstart="setDir(-1,0)">&#x25C0;</div>
+      <div class="d-btn" ontouchstart="setDir(0,1)">&#x25BC;</div>
+      <div class="d-btn" ontouchstart="setDir(1,0)">&#x25B6;</div>
+    </div>
+  </div>
+</div>
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const GRID = 20;
+let CELL, W, H;
+let snake, dir, nextDir, food, specialFood, score, hiScore, level, gameLoop, isRunning, isPaused;
+let specialFoodTimer = 0;
+let specialFoodDuration = 0;
+let scoreAnim = 0;
+let eatCount = 0;
+const LEVEL_UP_EVERY = 5;
+const BASE_SPEED = 150;
+const MIN_SPEED = 65;
+
+function resize() {
+  const container = document.getElementById('canvas-container');
+  const size = container.clientWidth;
+  canvas.width = size;
+  canvas.height = size;
+  CELL = Math.floor(size / GRID);
+  W = GRID; H = GRID;
+}
+
+resize();
+window.addEventListener('resize', () => { resize(); if(!isRunning) draw(); });
+
+hiScore = parseInt(localStorage.getItem('serpent_hi') || '0');
+document.getElementById('high-val').textContent = String(hiScore).padStart(3,'0');
+
+function initGame() {
+  snake = [
+    {x:10, y:10},
+    {x:9,  y:10},
+    {x:8,  y:10},
+  ];
+  dir = {x:1, y:0};
+  nextDir = {x:1, y:0};
+  score = 0;
+  level = 1;
+  eatCount = 0;
+  specialFood = null;
+  specialFoodTimer = 0;
+  placeFood();
+  updateUI();
+}
+
+function placeFood() {
+  let pos;
+  do {
+    pos = {x: Math.floor(Math.random()*GRID), y: Math.floor(Math.random()*GRID)};
+  } while(snake.some(s => s.x===pos.x && s.y===pos.y));
+  food = pos;
+}
+
+function placeSpecialFood() {
+  if (specialFood) return;
+  let pos;
+  do {
+    pos = {x: Math.floor(Math.random()*GRID), y: Math.floor(Math.random()*GRID)};
+  } while(snake.some(s => s.x===pos.x && s.y===pos.y) || (food.x===pos.x && food.y===pos.y));
+  specialFood = pos;
+  specialFoodDuration = 150;
+  specialFoodTimer = 0;
+}
+
+function getSpeed() {
+  return Math.max(MIN_SPEED, BASE_SPEED - (level-1) * 9);
+}
+
+function startGame() {
+  clearInterval(gameLoop);
+  hideAllScreens();
+  initGame();
+  isRunning = true;
+  isPaused = false;
+  sfxStart();
+  startMusic();
+  gameLoop = setInterval(tick, getSpeed());
+}
+
+function showStart() {
+  clearInterval(gameLoop);
+  isRunning = false;
+  stopMusic(true);
+  hideAllScreens();
+  document.getElementById('start-screen').classList.remove('hidden');
+}
+
+function togglePause() {
+  if (!isRunning) return;
+  isPaused = !isPaused;
+  if (isPaused) {
+    clearInterval(gameLoop);
+    pauseMusic();
+    document.getElementById('pause-screen').classList.remove('hidden');
+  } else {
+    document.getElementById('pause-screen').classList.add('hidden');
+    resumeMusic();
+    gameLoop = setInterval(tick, getSpeed());
+  }
+}
+
+function hideAllScreens() {
+  ['start-screen','gameover-screen','pause-screen'].forEach(id =>
+    document.getElementById(id).classList.add('hidden')
+  );
+}
+
+function gameOver() {
+  clearInterval(gameLoop);
+  isRunning = false;
+  const isNew = score > hiScore;
+  if (isNew) { hiScore = score; localStorage.setItem('serpent_hi', hiScore); }
+  document.getElementById('final-score').textContent = String(score).padStart(3,'0');
+  document.getElementById('final-level').textContent = level;
+  document.getElementById('final-length').textContent = snake.length;
+  document.getElementById('new-best-badge').classList.toggle('visible', isNew);
+  document.getElementById('gameover-screen').classList.remove('hidden');
+  document.getElementById('canvas-container').classList.add('shake');
+  setTimeout(() => document.getElementById('canvas-container').classList.remove('shake'), 400);
+  stopMusic(true);
+  sfxGameOver();
+}
+
+function tick() {
+  dir = {...nextDir};
+  const head = {x: snake[0].x + dir.x, y: snake[0].y + dir.y};
+
+  // Wall collision
+  if (head.x < 0 || head.x >= GRID || head.y < 0 || head.y >= GRID) { gameOver(); draw(); return; }
+  // Self collision
+  if (snake.some(s => s.x===head.x && s.y===head.y)) { gameOver(); draw(); return; }
+
+  snake.unshift(head);
+  let ate = false;
+
+  if (head.x===food.x && head.y===food.y) {
+    const pts = level * 10;
+    addScore(pts);
+    sfxEat();
+    spawnParticles(head.x*CELL+CELL/2, head.y*CELL+CELL/2, '#ff006e', 8);
+    placeFood();
+    ate = true;
+    eatCount++;
+    if (eatCount % LEVEL_UP_EVERY === 0) levelUp();
+    if (Math.random() < 0.35) placeSpecialFood();
+  } else if (specialFood && head.x===specialFood.x && head.y===specialFood.y) {
+    const pts = level * 30;
+    addScore(pts);
+    sfxSpecialEat();
+    spawnParticles(head.x*CELL+CELL/2, head.y*CELL+CELL/2, '#ffd60a', 12);
+    specialFood = null;
+    ate = true;
+    eatCount++;
+    if (eatCount % LEVEL_UP_EVERY === 0) levelUp();
+  } else {
+    snake.pop();
+  }
+
+  if (specialFood) {
+    specialFoodTimer++;
+    if (specialFoodTimer >= specialFoodDuration) specialFood = null;
+  }
+
+  if (!ate) {} 
+  updateUI();
+  draw();
+}
+
+function levelUp() {
+  level++;
+  sfxLevelUp();
+  clearInterval(gameLoop);
+  gameLoop = setInterval(tick, getSpeed());
+  updateUI();
+}
+
+function addScore(pts) {
+  score += pts;
+  if (score > hiScore) { hiScore = score; localStorage.setItem('serpent_hi', hiScore); }
+  const el = document.getElementById('score');
+  el.classList.remove('pop');
+  void el.offsetWidth;
+  el.classList.add('pop');
+  setTimeout(() => el.classList.remove('pop'), 150);
+}
+
+function updateUI() {
+  document.getElementById('score').textContent = String(score).padStart(3,'0');
+  document.getElementById('level-val').textContent = String(level).padStart(2,'0');
+  document.getElementById('high-val').textContent = String(hiScore).padStart(3,'0');
+  document.getElementById('length-val').textContent = String(snake.length).padStart(2,'0');
+  const xpPct = ((eatCount % LEVEL_UP_EVERY) / LEVEL_UP_EVERY) * 100;
+  document.getElementById('xp-bar').style.width = xpPct + '%';
+}
+
+function draw() {
+  const size = canvas.width;
+  ctx.clearRect(0, 0, size, size);
+
+  // Background
+  ctx.fillStyle = '#050a0e';
+  ctx.fillRect(0, 0, size, size);
+
+  // Draw snake
+  if (!snake) return;
+  snake.forEach((seg, i) => {
+    const t = i / snake.length;
+    const alpha = 1 - t * 0.55;
+    const x = seg.x * CELL, y = seg.y * CELL;
+    const r = Math.max(3, CELL * 0.38);
+
+    if (i === 0) {
+      // Head glow
+      ctx.save();
+      ctx.shadowColor = '#39ff14';
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = '#39ff14';
+      drawRoundRect(ctx, x+2, y+2, CELL-4, CELL-4, r);
+      ctx.fill();
+      ctx.restore();
+
+      // Eyes
+      const ex = dir.x, ey = dir.y;
+      const cx = x + CELL/2, cy = y + CELL/2;
+      const eyeOffset = CELL * 0.22;
+      const eyeDist = CELL * 0.28;
+      ctx.fillStyle = '#050a0e';
+      [[-1,1],[1,1]].forEach(([s]) => {
+        let ex2, ey2;
+        if (Math.abs(ex) > Math.abs(ey)) {
+          ex2 = cx + ex*eyeDist; ey2 = cy + s*eyeOffset;
+        } else {
+          ex2 = cx + s*eyeOffset; ey2 = cy + ey*eyeDist;
+        }
+        ctx.beginPath();
+        ctx.arc(ex2, ey2, CELL*0.1, 0, Math.PI*2);
+        ctx.fill();
+      });
+    } else {
+      // Body segments
+      const greenVal = Math.floor(200 + (1-t)*55);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.shadowColor = `rgba(57,255,20,${0.3*(1-t)})`;
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = `rgb(0,${greenVal},20)`;
+      drawRoundRect(ctx, x+2, y+2, CELL-4, CELL-4, r*0.8);
+      ctx.fill();
+      ctx.restore();
+    }
+  });
+
+  // Draw food
+  if (food) {
+    const t = Date.now() / 400;
+    const pulse = Math.sin(t) * 0.12 + 0.88;
+    const fx = food.x * CELL + CELL/2, fy = food.y * CELL + CELL/2;
+    const fr = CELL * 0.35 * pulse;
+    ctx.save();
+    ctx.shadowColor = '#ff006e';
+    ctx.shadowBlur = 20 * pulse;
+    ctx.fillStyle = '#ff006e';
+    ctx.beginPath();
+    ctx.arc(fx, fy, fr, 0, Math.PI*2);
+    ctx.fill();
+    ctx.restore();
+    // Inner highlight
+    ctx.fillStyle = 'rgba(255,180,200,0.7)';
+    ctx.beginPath();
+    ctx.arc(fx - fr*0.25, fy - fr*0.25, fr*0.3, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // Draw special food
+  if (specialFood) {
+    const t = Date.now() / 300;
+    const pulse = Math.sin(t) * 0.15 + 0.85;
+    const fadeRatio = 1 - specialFoodTimer / specialFoodDuration;
+    const sfx = specialFood.x * CELL + CELL/2, sfy = specialFood.y * CELL + CELL/2;
+    const sfr = CELL * 0.38 * pulse;
+    ctx.save();
+    ctx.globalAlpha = fadeRatio;
+    ctx.shadowColor = '#ffd60a';
+    ctx.shadowBlur = 25 * pulse;
+    ctx.fillStyle = '#ffd60a';
+    ctx.beginPath();
+    // Star shape
+    drawStar(ctx, sfx, sfy, sfr*0.5, sfr, 5);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawRoundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x+r, y);
+  ctx.lineTo(x+w-r, y);
+  ctx.quadraticCurveTo(x+w, y, x+w, y+r);
+  ctx.lineTo(x+w, y+h-r);
+  ctx.quadraticCurveTo(x+w, y+h, x+w-r, y+h);
+  ctx.lineTo(x+r, y+h);
+  ctx.quadraticCurveTo(x, y+h, x, y+h-r);
+  ctx.lineTo(x, y+r);
+  ctx.quadraticCurveTo(x, y, x+r, y);
+  ctx.closePath();
+}
+
+function drawStar(ctx, cx, cy, ir, or, pts) {
+  ctx.beginPath();
+  for(let i=0; i<pts*2; i++) {
+    const angle = (i*Math.PI/pts) - Math.PI/2;
+    const r = i%2===0 ? or : ir;
+    i===0 ? ctx.moveTo(cx+r*Math.cos(angle), cy+r*Math.sin(angle))
+          : ctx.lineTo(cx+r*Math.cos(angle), cy+r*Math.sin(angle));
+  }
+  ctx.closePath();
+}
+
+function spawnParticles(x, y, color, count) {
+  const container = document.getElementById('canvas-container');
+  for(let i=0; i<count; i++) {
+    const p = document.createElement('div');
+    p.className = 'particle';
+    const angle = (i/count)*Math.PI*2;
+    const dist = 20+Math.random()*30;
+    p.style.cssText = `left:${x}px;top:${y}px;width:5px;height:5px;background:${color};--tx:${Math.cos(angle)*dist}px;--ty:${Math.sin(angle)*dist}px;`;
+    container.appendChild(p);
+    setTimeout(() => p.remove(), 800);
+  }
+}
+
+function setDir(dx, dy) {
+  if ((dx !== 0 && dir.x === 0) || (dy !== 0 && dir.y === 0)) {
+    nextDir = {x:dx, y:dy};
+  }
+}
+
+// â”€â”€â”€ SOUND ENGINE â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+let audioCtx = null;
+let isMuted = false;
+
+function getCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+function toggleMute() {
+  isMuted = !isMuted;
+  const btn = document.getElementById('mute-btn');
+  btn.textContent = isMuted ? 'ðŸ”‡' : 'ðŸ”Š';
+  btn.classList.toggle('muted', isMuted);
+  if (isMuted) {
+    stopMusic(false);
+  } else if (isRunning && !isPaused) {
+    resumeMusic();
+  }
+}
+
+function playTone(freq, type, startTime, duration, gainVal, endFreq) {
+  if (isMuted) return;
+  const ac = getCtx();
+  const osc = ac.createOscillator();
+  const gain = ac.createGain();
+  osc.connect(gain);
+  gain.connect(ac.destination);
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, startTime);
+  if (endFreq !== undefined) osc.frequency.exponentialRampToValueAtTime(endFreq, startTime + duration);
+  gain.gain.setValueAtTime(gainVal, startTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+  osc.start(startTime);
+  osc.stop(startTime + duration + 0.01);
+}
+
+function sfxEat() {
+  const ac = getCtx();
+  const t = ac.currentTime;
+  playTone(320, 'square', t,       0.04, 0.18, 640);
+  playTone(640, 'square', t+0.04,  0.06, 0.12, 960);
+}
+
+function sfxSpecialEat() {
+  const ac = getCtx();
+  const t = ac.currentTime;
+  const notes = [523, 659, 784, 1047];
+  notes.forEach((f, i) => playTone(f, 'square', t + i*0.07, 0.1, 0.14, f*1.02));
+  playTone(1047, 'sine', t + notes.length*0.07, 0.18, 0.1, 1400);
+}
+
+function sfxLevelUp() {
+  const ac = getCtx();
+  const t = ac.currentTime;
+  const seq = [392, 523, 659, 784, 1047];
+  seq.forEach((f, i) => playTone(f, 'square', t + i*0.08, 0.12, 0.13));
+  playTone(1047, 'sine', t + seq.length*0.08, 0.3, 0.12, 1200);
+}
+
+function sfxGameOver() {
+  const ac = getCtx();
+  const t = ac.currentTime;
+  playTone(400, 'sawtooth', t,      0.12, 0.22, 200);
+  playTone(300, 'sawtooth', t+0.12, 0.14, 0.18, 120);
+  playTone(200, 'sawtooth', t+0.26, 0.18, 0.16, 60);
+  playTone(80,  'sawtooth', t+0.44, 0.35, 0.14, 40);
+}
+
+function sfxMove() {
+  if (isMuted) return;
+  const ac = getCtx();
+  const t = ac.currentTime;
+  playTone(180, 'sine', t, 0.025, 0.04, 160);
+}
+
+function sfxPause() {
+  const ac = getCtx();
+  const t = ac.currentTime;
+  playTone(440, 'sine', t,      0.06, 0.1, 330);
+  playTone(330, 'sine', t+0.07, 0.08, 0.08, 220);
+}
+
+function sfxStart() {
+  const ac = getCtx();
+  const t = ac.currentTime;
+  const seq = [262, 330, 392, 523];
+  seq.forEach((f, i) => playTone(f, 'square', t + i*0.07, 0.1, 0.1));
+}
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+// â”€â”€â”€ MUSIC ENGINE â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// Chiptune sequencer: melody + bass + drums, all Web Audio API synthesized.
+// Uses a look-ahead scheduler so notes never drop out.
+
+let musicGainNode = null;
+let musicPlaying = false;
+let musicCurrentStep = 0;
+let musicNextTime = 0;
+let musicSchedulerId = null;
+const LOOK_AHEAD = 0.15;   // seconds to schedule ahead
+const SCHED_INTERVAL = 50; // ms between scheduler calls
+const MUSIC_STEPS = 64;    // 4 bars Ã— 16 steps (16th notes)
+
+// D minor chiptune â€” melody, bass, drums
+// Melody (Hz, 0 = rest)
+const MEL_SEQ = [
+  294,  0,349,  0, 440,  0,392,  0,  349,  0,330,  0, 294,  0,  0,  0,  // bar 1
+  440,  0,523,  0, 587,  0,523,  0,  440,  0,392,  0, 349,  0,  0,  0,  // bar 2
+  349,  0,440,  0, 523,  0,440,  0,  392,  0,349,  0, 330,  0,  0,  0,  // bar 3
+  294,349,440,523, 587,  0,  0,  0,  440,  0,392,349, 294,  0,  0,  0,  // bar 4
+];
+// Bass (Hz, one octave below melody root, 0 = rest)
+const BASS_SEQ = [
+  147,  0,  0,  0, 147,  0,  0,  0,  110,  0,  0,  0, 110,  0,  0,  0,
+  110,  0,  0,  0, 110,  0,  0,  0,  131,  0,  0,  0, 131,  0,  0,  0,
+  117,  0,  0,  0, 117,  0,  0,  0,  131,  0,  0,  0, 131,  0,  0,  0,
+  131,  0,  0,  0, 131,  0,  0,  0,  147,  0,  0,  0, 147,  0,  0,  0,
+];
+// Drums: 1=kick, 2=snare, 3=hihat, 0=rest
+const DRUM_SEQ = [
+    1,  0,  3,  0,   2,  0,  3,  0,    1,  0,  3,  0,   2,  0,  3,  0,
+    1,  0,  3,  0,   2,  0,  3,  0,    1,  0,  3,  0,   2,  0,  3,  0,
+    1,  0,  3,  0,   2,  0,  3,  0,    1,  0,  3,  0,   2,  0,  3,  0,
+    1,  0,  3,  0,   2,  3,  3,  0,    1,  3,  3,  0,   2,  0,  1,  0,
+];
+
+function getMusicStepTime() {
+  // BPM rises gently with level, capped at 170
+  const bpm = Math.min(170, 128 + (level - 1) * 4);
+  return 60 / bpm / 4;
+}
+
+function initMusicGain() {
+  const ac = getCtx();
+  if (!musicGainNode) {
+    musicGainNode = ac.createGain();
+    musicGainNode.gain.value = 0;
+    musicGainNode.connect(ac.destination);
+  }
+}
+
+function scheduleStep(step, t) {
+  if (!musicGainNode) return;
+  const ac = getCtx();
+  const sd = getMusicStepTime();
+  const nd = sd * 1.65; // note duration slightly shorter than step
+
+  // â€” Melody (square wave) â€”
+  const mf = MEL_SEQ[step % MUSIC_STEPS];
+  if (mf > 0) {
+    const osc = ac.createOscillator(), g = ac.createGain();
+    osc.connect(g); g.connect(musicGainNode);
+    osc.type = 'square';
+    osc.frequency.value = mf;
+    g.gain.setValueAtTime(0.09, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + nd);
+    osc.start(t); osc.stop(t + nd + 0.01);
+  }
+
+  // â€” Bass (sawtooth) â€”
+  const bf = BASS_SEQ[step % MUSIC_STEPS];
+  if (bf > 0) {
+    const osc = ac.createOscillator(), g = ac.createGain();
+    osc.connect(g); g.connect(musicGainNode);
+    osc.type = 'sawtooth';
+    osc.frequency.value = bf;
+    g.gain.setValueAtTime(0.07, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + sd * 3.5);
+    osc.start(t); osc.stop(t + sd * 4);
+  }
+
+  // â€” Drums â€”
+  const d = DRUM_SEQ[step % MUSIC_STEPS];
+  if (d === 1) {
+    // Kick: sine sweep from 150 â†’ 35 Hz
+    const osc = ac.createOscillator(), g = ac.createGain();
+    osc.connect(g); g.connect(musicGainNode);
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(150, t);
+    osc.frequency.exponentialRampToValueAtTime(35, t + 0.09);
+    g.gain.setValueAtTime(0.42, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+    osc.start(t); osc.stop(t + 0.12);
+  } else if (d === 2) {
+    // Snare: filtered white noise burst
+    const len = Math.ceil(ac.sampleRate * 0.1);
+    const buf = ac.createBuffer(1, len, ac.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    const src = ac.createBufferSource(), hpf = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = buf;
+    hpf.type = 'highpass'; hpf.frequency.value = 1800;
+    src.connect(hpf); hpf.connect(g); g.connect(musicGainNode);
+    g.gain.setValueAtTime(0.22, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+    src.start(t); src.stop(t + 0.1);
+  } else if (d === 3) {
+    // Hi-hat: very short high-pass noise
+    const len = Math.ceil(ac.sampleRate * 0.04);
+    const buf = ac.createBuffer(1, len, ac.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    const src = ac.createBufferSource(), hpf = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = buf;
+    hpf.type = 'highpass'; hpf.frequency.value = 6000;
+    src.connect(hpf); hpf.connect(g); g.connect(musicGainNode);
+    g.gain.setValueAtTime(0.065, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.035);
+    src.start(t); src.stop(t + 0.04);
+  }
+}
+
+function musicLoop() {
+  if (!musicPlaying || isMuted) return;
+  const ac = getCtx();
+  while (musicNextTime < ac.currentTime + LOOK_AHEAD) {
+    scheduleStep(musicCurrentStep, musicNextTime);
+    musicNextTime += getMusicStepTime();
+    musicCurrentStep = (musicCurrentStep + 1) % MUSIC_STEPS;
+  }
+  musicSchedulerId = setTimeout(musicLoop, SCHED_INTERVAL);
+}
+
+function startMusic() {
+  if (isMuted) return;
+  initMusicGain();
+  const ac = getCtx();
+  stopMusic(false);                          // clear any existing scheduler
+  musicPlaying = true;
+  musicCurrentStep = 0;
+  musicNextTime = ac.currentTime + 0.08;
+  const g = musicGainNode.gain;
+  g.cancelScheduledValues(ac.currentTime);
+  g.setValueAtTime(0, ac.currentTime);
+  g.linearRampToValueAtTime(1.0, ac.currentTime + 0.6);  // fade in
+  musicLoop();
+}
+
+function stopMusic(fade) {
+  musicPlaying = false;
+  clearTimeout(musicSchedulerId);
+  if (musicGainNode) {
+    const ac = getCtx();
+    const dur = fade ? 1.0 : 0.08;
+    const g = musicGainNode.gain;
+    g.cancelScheduledValues(ac.currentTime);
+    g.setValueAtTime(g.value, ac.currentTime);
+    g.linearRampToValueAtTime(0, ac.currentTime + dur);
+  }
+}
+
+function pauseMusic() {
+  musicPlaying = false;
+  clearTimeout(musicSchedulerId);
+  if (musicGainNode) {
+    const ac = getCtx();
+    musicGainNode.gain.cancelScheduledValues(ac.currentTime);
+    musicGainNode.gain.setValueAtTime(musicGainNode.gain.value, ac.currentTime);
+    musicGainNode.gain.linearRampToValueAtTime(0, ac.currentTime + 0.12);
+  }
+}
+
+function resumeMusic() {
+  if (isMuted) return;
+  initMusicGain();
+  const ac = getCtx();
+  musicPlaying = true;
+  musicNextTime = ac.currentTime + 0.08;
+  const g = musicGainNode.gain;
+  g.cancelScheduledValues(ac.currentTime);
+  g.setValueAtTime(0, ac.currentTime);
+  g.linearRampToValueAtTime(1.0, ac.currentTime + 0.25);
+  musicLoop();
+}
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+// Keyboard controls
+document.addEventListener('keydown', e => {
+  switch(e.key) {
+    case 'ArrowUp':    case 'w': case 'W': if(dir.y!==1)  { nextDir={x:0,y:-1}; sfxMove(); } e.preventDefault(); break;
+    case 'ArrowDown':  case 's': case 'S': if(dir.y!==-1) { nextDir={x:0,y:1};  sfxMove(); } e.preventDefault(); break;
+    case 'ArrowLeft':  case 'a': case 'A': if(dir.x!==1)  { nextDir={x:-1,y:0}; sfxMove(); } e.preventDefault(); break;
+    case 'ArrowRight': case 'd': case 'D': if(dir.x!==-1) { nextDir={x:1,y:0};  sfxMove(); } e.preventDefault(); break;
+    case 'p': case 'P': if(isRunning) { sfxPause(); togglePause(); } break;
+    case ' ': case 'Enter': if(!isRunning) startGame(); break;
+  }
+});
+
+// Touch swipe
+let touchStart = null;
+canvas.addEventListener('touchstart', e => { touchStart = {x: e.touches[0].clientX, y: e.touches[0].clientY}; }, {passive:true});
+canvas.addEventListener('touchend', e => {
+  if (!touchStart) return;
+  const dx = e.changedTouches[0].clientX - touchStart.x;
+  const dy = e.changedTouches[0].clientY - touchStart.y;
+  if (Math.abs(dx) > Math.abs(dy)) {
+    if (dx > 20) setDir(1,0); else if (dx < -20) setDir(-1,0);
+  } else {
+    if (dy > 20) setDir(0,1); else if (dy < -20) setDir(0,-1);
+  }
+  touchStart = null;
+}, {passive:true});
+
+// Animation loop for smooth food pulse
+function animFrame() {
+  if (isRunning && !isPaused) draw();
+  requestAnimationFrame(animFrame);
+}
+requestAnimationFrame(animFrame);
+
+// Initial draw
+draw();
+</script>
+</body>
+</html>
